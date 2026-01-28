@@ -1,0 +1,50 @@
+# =============================================================================
+# speedrun.yaml - The "$100 ChatGPT clone"
+# =============================================================================
+# Trains d20 model (~561M params) in ~4 hours on 8xH100
+# Cost estimate: ~$100 (8 x H100 @ $3.93/hour x 4 hours)
+# =============================================================================
+
+project_id: nanochat-training
+region: us-central1
+
+# Machine configuration
+machine:
+  type: a3-highgpu-8g
+  accelerator_type: NVIDIA_H100_80GB
+  accelerator_count: 8
+
+# Container image
+container:
+  image_uri: us-central1-docker.pkg.dev/nanochat-training/nanochat/training:latest
+
+# Training configuration
+training:
+  script: scripts.base_train
+  depth: 20
+  target_param_data_ratio: 20
+  device_batch_size: 32
+  extra_args:
+    eval-every: 250
+    sample-every: 2000
+
+# GCS paths for data and outputs
+data_gcs_path: gs://nanochat-training-data/fineweb
+tokenizer_gcs_path: gs://nanochat-training-data/tokenizer
+output_gcs_path: gs://nanochat-training-checkpoints/speedrun
+
+# Staging and service account
+staging_bucket: gs://nanochat-training-artifacts
+service_account: nanochat-training@nanochat-training.iam.gserviceaccount.com
+
+# Optional: Tensorboard integration
+# tensorboard_instance: projects/nanochat-training/locations/us-central1/tensorboards/TENSORBOARD_ID
+
+# Cost and time estimates
+estimated_cost_usd: 100
+estimated_duration_hours: 4
+
+# Job labels for tracking
+labels:
+  tier: speedrun
+  model_depth: "20"

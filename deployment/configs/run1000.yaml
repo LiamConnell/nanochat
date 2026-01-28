@@ -1,0 +1,48 @@
+# =============================================================================
+# run1000.yaml - The "$1000 ChatGPT clone"
+# =============================================================================
+# Trains d32 model (~1.5B params) in ~42 hours on 8xH100
+# Cost estimate: ~$1000 (8 x H100 @ $3.93/hour x 42 hours)
+# =============================================================================
+
+project_id: nanochat-training
+region: us-central1
+
+# Machine configuration
+machine:
+  type: a3-highgpu-8g
+  accelerator_type: NVIDIA_H100_80GB
+  accelerator_count: 8
+
+# Container image
+container:
+  image_uri: us-central1-docker.pkg.dev/nanochat-training/nanochat/training:latest
+
+# Training configuration
+training:
+  script: scripts.base_train
+  depth: 32
+  target_param_data_ratio: 20
+  device_batch_size: 8  # Smaller batch size for larger model
+  extra_args:
+    vocab-size: 65536
+    eval-every: 500
+    sample-every: 4000
+
+# GCS paths for data and outputs
+data_gcs_path: gs://nanochat-training-data/fineweb
+tokenizer_gcs_path: gs://nanochat-training-data/tokenizer-64k
+output_gcs_path: gs://nanochat-training-checkpoints/run1000
+
+# Staging and service account
+staging_bucket: gs://nanochat-training-artifacts
+service_account: nanochat-training@nanochat-training.iam.gserviceaccount.com
+
+# Cost and time estimates
+estimated_cost_usd: 1000
+estimated_duration_hours: 42
+
+# Job labels for tracking
+labels:
+  tier: run1000
+  model_depth: "32"
