@@ -27,9 +27,22 @@ def _patch_missing_config_keys(model_config_kwargs):
         model_config_kwargs["window_pattern"] = "L"
         log0(f"Patching missing window_pattern in model config to 'L'")
 
+def _has_ve(layer_idx, n_layer):
+    """Returns True if GPT layer should have Value Embedding (alternating, last layer always included)."""
+    return layer_idx % 2 == (n_layer - 1) % 2
+
 def _patch_missing_keys(model_data, model_config):
     """Add default values for new parameters that may be missing in old checkpoints."""
     n_layer = model_config.n_layer
+    n_embd = model_config.n_embd
+    n_kv_head = model_config.n_kv_head
+    head_dim = n_embd // model_config.n_head
+    kv_dim = n_kv_head * head_dim
+    vocab_size = model_config.vocab_size
+    # Pad vocab size to multiple of 128 (matches GPT.__init__)
+    padded_vocab_size = (vocab_size + 127) // 128 * 128
+    ve_gate_channels = 32  # matches CausalSelfAttention.ve_gate_channels
+
     # resid_lambdas defaults to 1.0 (identity scaling)
     if "resid_lambdas" not in model_data:
         model_data["resid_lambdas"] = torch.ones(n_layer)
@@ -38,6 +51,38 @@ def _patch_missing_keys(model_data, model_config):
     if "x0_lambdas" not in model_data:
         model_data["x0_lambdas"] = torch.zeros(n_layer)
         log0(f"Patching missing x0_lambdas in model data to 0.0")
+    # bigram_lambdas defaults to 0.0 (disabled for old checkpoints without bigram features)
+    if "bigram_lambdas" not in model_data:
+        model_data["bigram_lambdas"] = torch.zeros(n_layer)
+        log0(f"Patching missing bigram_lambdas in model data to 0.0")
+    # value_embeds: per-layer embeddings for alternating layers
+    for i in range(n_layer):
+        if _has_ve(i, n_layer):
+            key = f"value_embeds.{i}.weight"
+            if key not in model_data:
+                # Initialize similar to token embeddings (small uniform values)
+                model_data[key] = torch.zeros(padded_vocab_size, kv_dim)
+                log0(f"Patching missing {key} in model data to zeros")
+    # ve_gate: per-layer gating for value embeddings
+    for i in range(n_layer):
+        if _has_ve(i, n_layer):
+            key = f"transformer.h.{i}.attn.ve_gate.weight"
+            if key not in model_data:
+                # Initialize to zeros so gate starts at sigmoid(0)=0.5, scaled by 2 -> 1.0 (neutral)
+                model_data[key] = torch.zeros(n_kv_head, ve_gate_channels)
+                log0(f"Patching missing {key} in model data to zeros")
+    # bigram_embed: hash embedding for bigram patterns
+    # New BigramEmbed uses vocab_size * table_multiplier (5) = 327680 entries
+    bigram_vocab_size = vocab_size * 5
+    bigram_key = "bigram_embed.embed.weight"
+    if bigram_key not in model_data:
+        model_data[bigram_key] = torch.zeros(bigram_vocab_size, n_embd)
+        log0(f"Patching missing {bigram_key} in model data to zeros")
+    elif model_data[bigram_key].shape[0] != bigram_vocab_size:
+        # Old checkpoint has different bigram table size - replace with zeros
+        old_shape = model_data[bigram_key].shape
+        model_data[bigram_key] = torch.zeros(bigram_vocab_size, n_embd)
+        log0(f"Patching {bigram_key} size mismatch ({old_shape} -> [{bigram_vocab_size}, {n_embd}]) to zeros")
 
 def save_checkpoint(checkpoint_dir, step, model_data, optimizer_data, meta_data, rank=0):
     if rank == 0:
