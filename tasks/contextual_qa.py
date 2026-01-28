@@ -155,8 +155,8 @@ class ContextualQAGenerator:
         batch_size: int = 10,
         rate_limit_delay: float = 1.0,
     ):
-        # Use application default credentials
-        self.client = genai.Client()
+        # Use application default credentials with global region for preview models
+        self.client = genai.Client(vertexai=True, location="global")
         self.question_model = question_model
         self.answer_model = answer_model
         self.max_retries = max_retries
