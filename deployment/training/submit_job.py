@@ -135,11 +135,22 @@ def submit_training_job(
     training_args = [
         "-m", train_script,
         "--",
-        f"--depth={train_depth}",
-        f"--target-param-data-ratio={target_ratio}",
-        f"--device-batch-size={device_batch_size}",
-        f"--run={wandb_run}",
     ]
+
+    # Add script-specific base arguments
+    # base_train uses --depth and --target-param-data-ratio
+    # chat_distill and chat_sft use --source and --model-tag instead
+    if "base_train" in train_script:
+        training_args.extend([
+            f"--depth={train_depth}",
+            f"--target-param-data-ratio={target_ratio}",
+            f"--device-batch-size={device_batch_size}",
+        ])
+    else:
+        # For chat scripts, device-batch-size is added via extra_args if needed
+        pass
+
+    training_args.append(f"--run={wandb_run}")
 
     # Add any extra arguments from config
     for key, value in config["training"].get("extra_args", {}).items():
@@ -167,6 +178,14 @@ def submit_training_job(
     # Add WandB API key from environment if available
     if os.environ.get("WANDB_API_KEY"):
         env_vars["WANDB_API_KEY"] = os.environ["WANDB_API_KEY"]
+    elif wandb_run != "dummy":
+        print("")
+        print("WARNING: WandB run name is set but WANDB_API_KEY is not in environment.")
+        print("         The job will fail when trying to initialize WandB.")
+        print("         Either:")
+        print("           1. Set WANDB_API_KEY in your environment or deployment/.env")
+        print("           2. Use --wandb-run=dummy to disable WandB logging")
+        print("")
 
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     job_name = f"nanochat-d{train_depth}-{timestamp}"
